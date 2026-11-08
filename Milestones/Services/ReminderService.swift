@@ -20,6 +20,8 @@ enum ReminderKeys {
     static let minute = "dailyReminderMinute"
     static let persistent = "dailyReminderPersistent"
     static let snoozeMinutes = "dailyReminderSnoozeMinutes"
+    static let nagging = "dailyReminderNagging"
+    static let nagMinutes = "dailyReminderNagMinutes"
     /// The last day an entry was written ("2026-11-07"), so the repeats know to stop.
     static let writtenDay = "dailyReminderWrittenDay"
 }
@@ -121,6 +123,18 @@ enum ReminderService {
         let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(followUpPrefix) || $0 == identifier }
         center.removePendingNotificationRequests(withIdentifiers: old)
         if written { center.removePendingNotificationRequests(withIdentifiers: [snoozedID]) }
+        #if os(iOS)
+        // 032.3 — Nagging alarms, today only, while Persistent and Nagging are on and nothing is written yet.
+        let nagMinutes = defaults.integer(forKey: ReminderKeys.nagMinutes)
+        if #available(iOS 26.1, *) {
+            if on, persistent, defaults.bool(forKey: ReminderKeys.nagging), !written {
+                await NaggingService.scheduleToday(hour: hour, minute: minute,
+                                                   minutes: NaggingService.choices.contains(nagMinutes) ? nagMinutes : 15)
+            } else {
+                NaggingService.cancelAll()
+            }
+        }
+        #endif
         guard on else { center.removePendingNotificationRequests(withIdentifiers: [snoozedID]); return }
 
         // The daily reminder itself, every day.

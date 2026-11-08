@@ -202,6 +202,44 @@ final class MilestonesUITests: XCTestCase {
         }
     }
 
+    /// Line 032.3: under Persistent, Nagging; turning it on asks Apple's Alarms question; after Allow, Nagging Time shows.
+    @MainActor
+    func test7_NaggingAsksForAlarms() throws {
+        let app = XCUIApplication()
+        app.launch()
+        dismissAnyAppleAlert()
+        skipNameAsk(app)
+        app.buttons["Settings"].firstMatch.tap()
+        func turnOn(_ id: String) {
+            let sw = app.switches[id].firstMatch
+            var swipes = 0
+            while !(sw.exists && sw.isHittable) && swipes < 8 { app.swipeUp(); swipes += 1 }
+            XCTAssertTrue(sw.exists, "No \(id) switch")
+            if (sw.value as? String) != "1" { sw.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+            // Apple's question; its yes button is "Allow" (Notifications) — print what the Alarms one shows.
+            let alert = springboard.alerts.firstMatch
+            if alert.waitForExistence(timeout: 4) {
+                print("ALERT [\(id)]: \(alert.label) | buttons: \(alert.buttons.allElementsBoundByIndex.map(\.label))")
+                let yes = alert.buttons.matching(NSPredicate(format: "label CONTAINS 'Allow' AND NOT label CONTAINS 'Don'")).firstMatch
+                if yes.exists { yes.tap() }
+            } else {
+                print("ALERT [\(id)]: none appeared")
+            }
+        }
+        turnOn("reminderToggle")
+        turnOn("reminderPersistent")
+        turnOn("reminderNagging")
+        let nagTime = app.descendants(matching: .any)["reminderNagTime"].firstMatch
+        var swipes = 0
+        while !nagTime.exists && swipes < 4 { app.swipeUp(); swipes += 1 }
+        XCTAssertTrue(nagTime.waitForExistence(timeout: 5), "No Nagging Time after turning Nagging on")
+        attachScreenshot("Nagging on")
+        try app.performAccessibilityAudit(for: XCUIAccessibilityAuditType.all.subtracting([.dynamicType, .textClipped])) { issue in
+            print("AUDIT [Nagging] \(issue.auditType) — \(issue.compactDescription) — \(issue.element?.debugDescription.prefix(120) ?? "")")
+            return false
+        }
+    }
+
     // MARK: - Helpers
 
     /// Earlier tests aren't about the name: tap Not Now if the question is up.

@@ -38,6 +38,9 @@ struct SettingsView: View {
     @AppStorage(ReminderKeys.minute) private var reminderMinute = 0
     @AppStorage(ReminderKeys.persistent) private var reminderPersistent = false
     @AppStorage(ReminderKeys.snoozeMinutes) private var snoozeMinutes = 60
+    @AppStorage(ReminderKeys.nagging) private var nagging = false
+    @AppStorage(ReminderKeys.nagMinutes) private var nagMinutes = 15
+    @State private var alarmsOff = false
     @State private var notificationsOff = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -164,6 +167,9 @@ struct SettingsView: View {
                             Text("Snooze").font(.system(size: bodySize))
                         }
                         .accessibilityIdentifier("reminderSnooze")
+                        #if os(iOS)
+                        if #available(iOS 26.1, *) { naggingControls }
+                        #endif
                     }
                 }
                 if notificationsOff {
@@ -182,6 +188,58 @@ struct SettingsView: View {
             .padding(.vertical, 6)
         }
     }
+
+    #if os(iOS)
+    /// Line 032.3 — Nagging: a real alarm (AlarmKit) every few minutes until you write. iPhone and iPad only.
+    @available(iOS 26.1, *)
+    @ViewBuilder private var naggingControls: some View {
+        Toggle(isOn: Binding(get: { nagging }, set: { turnNagging($0) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Nagging").font(.system(size: bodySize, weight: .semibold))
+                Text("A real alarm, even on silent, every few minutes until you write.").font(.system(size: bodySize))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("reminderNagging")
+        if nagging {
+            Picker(selection: Binding(get: { nagMinutes },
+                                      set: { nagMinutes = $0; Task { await ReminderService.refresh() } })) {
+                ForEach(NaggingService.choices, id: \.self) { m in
+                    Text("\(m) min").font(.system(size: bodySize)).tag(m)
+                }
+            } label: {
+                Text("Nagging Time").font(.system(size: bodySize))
+            }
+            .accessibilityIdentifier("reminderNagTime")
+        }
+        if alarmsOff {
+            // REM: his 002.2 rule — after a no, Access Alarms opens Milestones' page in the Settings app.
+            Text("Alarms are off for Milestones. Turn them on in the Settings app, under Alarms.")
+                .font(.system(size: bodySize)).foregroundStyle(.secondary)
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            } label: {
+                Text("Access Alarms").font(.system(size: bodySize, weight: .semibold)).foregroundStyle(Self.buttonBlue)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("accessAlarms")
+        }
+    }
+
+    @available(iOS 26.1, *)
+    private func turnNagging(_ on: Bool) {
+        Task {
+            if on, !(await NaggingService.requestPermission()) {
+                nagging = false
+                alarmsOff = true
+                return
+            }
+            alarmsOff = false
+            nagging = on
+            await ReminderService.refresh()
+        }
+    }
+    #endif
 
     private var reminderTime: Binding<Date> {
         Binding(
